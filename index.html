@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Génie des Nombres - 4e Année</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&family=Fredoka+One&display=swap');
+        
+        body {
+            font-family: 'Comic Neue', cursive;
+            background-color: #f8fafc;
+        }
+        .title-font {
+            font-family: 'Fredoka One', cursive;
+        }
+        .card {
+            transition: all 0.2s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+        .btn-bounce:active {
+            transform: scale(0.95);
+        }
+        .progress-bar {
+            transition: width 0.5s ease-in-out;
+        }
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="title-font text-4xl md:text-6xl text-indigo-600 drop-shadow-sm">Génie des Nombres 🧠</h1>
+            <p class="text-lg text-indigo-400 mt-2 font-bold">Mathématiques 4e année</p>
+            
+            <div id="game-stats" class="hidden mt-4 flex justify-center gap-4">
+                <div class="bg-white px-6 py-2 rounded-full shadow-md border-2 border-indigo-100">
+                    <span class="text-xl">⭐ Score: <span id="score-value" class="font-bold text-yellow-500">0</span></span>
+                </div>
+                <div class="bg-white px-6 py-2 rounded-full shadow-md border-2 border-indigo-100">
+                    <span class="text-xl">🔥 Série: <span id="streak-value" class="font-bold text-orange-500">0</span></span>
+                </div>
+            </div>
+        </header>
+
+        <div id="main-menu" class="max-w-2xl mx-auto space-y-6">
+            <div class="bg-white p-8 rounded-3xl shadow-xl border-t-8 border-indigo-500 text-center">
+                <h2 class="text-2xl font-bold text-gray-700 mb-6">Prêt pour le grand défi ?</h2>
+                <p class="text-gray-500 mb-8">Toutes les notions de 4e année sont mélangées : valeur, écriture et bonds !</p>
+                
+                <button onclick="startGame()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-3xl font-bold py-6 rounded-2xl shadow-lg border-b-8 border-indigo-800 transition btn-bounce">
+                    DÉMARRER LE QUIZ 🚀
+                </button>
+            </div>
+        </div>
+
+        <div id="game-zone" class="hidden">
+            <div class="w-full bg-gray-200 rounded-full h-4 mb-8 overflow-hidden">
+                <div id="progress" class="bg-indigo-500 h-full progress-bar" style="width: 0%"></div>
+            </div>
+
+            <div class="bg-white p-8 rounded-3xl shadow-2xl border-4 border-indigo-50 relative min-h-[400px] flex flex-col items-center justify-center">
+                <div id="question-badge" class="mb-4 px-4 py-1 rounded-full text-white font-bold text-sm uppercase tracking-widest"></div>
+                
+                <div id="question-container" class="text-center space-y-8 w-full"></div>
+
+                <div id="feedback" class="mt-8 text-center h-12 font-bold text-2xl transition-all duration-300 transform scale-0"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let score = 0;
+        let streak = 0;
+        let totalAnswered = 0;
+        let currentAnswer = null;
+        let sauvegardeRecue = false;
+
+        // --- COMMUNICATION HUB ---
+        function sauvegarderProgression(points) {
+            // Ici on envoie le score comme "etape" pour qu'il soit repris au chargement
+            window.parent.postMessage({ type: "SAVE_PROGRESS", etape: points }, "*");
+        }
+
+        function envoyerScoreFinal(points) {
+            window.parent.postMessage({ score: points }, "*");
+        }
+
+        window.addEventListener("message", (event) => {
+            if (event.data.type === "LOAD_PROGRESS" && event.data.etape !== null) {
+                sauvegardeRecue = true;
+                score = parseInt(event.data.etape);
+                totalAnswered = Math.floor(score / 10); // Estimation pour la barre
+                updateUI();
+                if(document.getElementById('main-menu').classList.contains('hidden')) {
+                    generateQuestion();
+                }
+            }
+        });
+
+        function demanderSauvegarde() {
+            if (!sauvegardeRecue) {
+                window.parent.postMessage({ type: "GAME_READY" }, "*");
+                setTimeout(demanderSauvegarde, 500);
+            }
+        }
+
+        window.onload = () => { demanderSauvegarde(); };
+        // -------------------------
+
+        const POSITIONS = ["unités", "dizaines", "centaines", "unités de mille", "dizaines de mille"];
+        const NUMBER_WORDS = {
+            0: "zéro", 1: "un", 2: "deux", 3: "trois", 4: "quatre", 5: "cinq", 6: "six", 7: "sept", 8: "huit", 9: "neuf",
+            10: "dix", 11: "onze", 12: "douze", 13: "treize", 14: "quatorze", 15: "quinze", 16: "seize",
+            20: "vingt", 30: "trente", 40: "quarante", 50: "cinquante", 60: "soixante",
+            80: "quatre-vingts", 100: "cent", 1000: "mille"
+        };
+
+        function startGame() {
+            document.getElementById('main-menu').classList.add('hidden');
+            document.getElementById('game-stats').classList.remove('hidden');
+            document.getElementById('game-zone').classList.remove('hidden');
+            updateUI();
+            generateQuestion();
+        }
+
+        function updateUI() {
+            document.getElementById('score-value').innerText = score;
+            document.getElementById('streak-value').innerText = streak;
+            const progress = (totalAnswered % 10) * 10;
+            document.getElementById('progress').style.width = `${progress === 0 && totalAnswered > 0 ? 100 : progress}%`;
+        }
+
+        function showFeedback(message, isCorrect) {
+            const fb = document.getElementById('feedback');
+            fb.innerText = message;
+            fb.classList.remove('scale-0');
+            fb.classList.add('scale-100');
+            fb.className = isCorrect 
+                ? "mt-8 text-center h-12 font-bold text-2xl text-green-500 scale-100" 
+                : "mt-8 text-center h-12 font-bold text-2xl text-red-500 scale-100";
+            
+            if (isCorrect) {
+                score += 10;
+                streak++;
+                totalAnswered++;
+                updateUI();
+                sauvegarderProgression(score); // On sauve le nouveau score au Hub
+                
+                setTimeout(() => {
+                    fb.classList.add('scale-0');
+                    generateQuestion();
+                }, 1200);
+            } else {
+                streak = 0;
+                updateUI();
+                fb.classList.add('shake');
+                setTimeout(() => fb.classList.remove('shake'), 500);
+            }
+        }
+
+        function generateQuestion() {
+            const container = document.getElementById('question-container');
+            const badge = document.getElementById('question-badge');
+            container.innerHTML = '';
+            const rand = Math.random();
+            
+            if (rand < 0.33) {
+                badge.innerText = "Valeur de position";
+                badge.className = "mb-4 px-4 py-1 rounded-full text-white font-bold text-sm uppercase tracking-widest bg-orange-400";
+                generateValueQuestion(container);
+            } else if (rand < 0.66) {
+                badge.innerText = "Lire et écrire";
+                badge.className = "mb-4 px-4 py-1 rounded-full text-white font-bold text-sm uppercase tracking-widest bg-green-500";
+                generateReadWriteQuestion(container);
+            } else {
+                badge.innerText = "Bonds numériques";
+                badge.className = "mb-4 px-4 py-1 rounded-full text-white font-bold text-sm uppercase tracking-widest bg-purple-500";
+                generateSkippingQuestion(container);
+            }
+        }
+
+        function generateValueQuestion(container) {
+            const num = Math.floor(Math.random() * 90000) + 1000;
+            const numStr = num.toString();
+            const posIndex = Math.floor(Math.random() * numStr.length);
+            const reverseIndex = numStr.length - 1 - posIndex;
+            const positionName = POSITIONS[reverseIndex];
+            const digit = numStr[posIndex];
+            const isAskingForDigit = Math.random() > 0.5;
+            let questionText = isAskingForDigit 
+                ? `Dans <span class="text-indigo-600 font-bold">${formatNum(num)}</span>, quel chiffre occupe la position des <span class="underline">${positionName}</span>?`
+                : `Dans <span class="text-indigo-600 font-bold">${formatNum(num)}</span>, quelle est la <span class="underline">valeur</span> du chiffre <span class="text-orange-500 font-bold">${digit}</span>?`;
+            currentAnswer = isAskingForDigit ? digit : (parseInt(digit) * Math.pow(10, reverseIndex)).toString();
+            renderInputQuestion(container, questionText, "orange");
+        }
+
+        function generateReadWriteQuestion(container) {
+            const num = Math.floor(Math.random() * 9999) + 100;
+            const numText = numberToFrench(num);
+            const isAskingForDigits = Math.random() > 0.5;
+            if (isAskingForDigits) {
+                renderInputQuestion(container, `Écris ce nombre en chiffres : <br><span class="text-2xl italic text-green-600">"${numText}"</span>`, "green");
+                currentAnswer = num.toString();
+            } else {
+                const options = [num];
+                while(options.length < 3) {
+                    const fake = num + (Math.floor(Math.random() * 20) - 10) * (Math.random() > 0.5 ? 1 : 10);
+                    if (fake > 0 && !options.includes(fake)) options.push(fake);
+                }
+                options.sort(() => Math.random() - 0.5);
+                container.innerHTML = `
+                    <p class="text-2xl">Lequel de ces nombres s'écrit : <br><span class="text-2xl italic text-green-600">"${numText}"</span></p>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full px-4 mt-6">
+                        ${options.map(opt => `
+                            <button onclick="checkAnswer('${opt}')" class="bg-white border-4 border-green-100 hover:border-green-400 hover:bg-green-50 p-6 rounded-2xl text-3xl font-bold text-green-700 transition transform hover:-translate-y-1">
+                                ${formatNum(opt)}
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+                currentAnswer = num.toString();
+            }
+        }
+
+        function generateSkippingQuestion(container) {
+            const start = Math.floor(Math.random() * 800) + 100;
+            const bonds = [2, 5, 10, 25, 50, 100];
+            const bond = bonds[Math.floor(Math.random() * bonds.length)];
+            const isUp = Math.random() > 0.3;
+            let sequence = [];
+            for(let i=0; i<5; i++) { sequence.push(isUp ? start + (i * bond) : start - (i * bond)); }
+            if (sequence.some(n => n < 0)) return generateSkippingQuestion(container);
+            const missingIndex = Math.floor(Math.random() * 3) + 1;
+            currentAnswer = sequence[missingIndex].toString();
+            const displaySeq = sequence.map((n, i) => i === missingIndex ? '?' : formatNum(n));
+            container.innerHTML = `
+                <p class="text-2xl">Trouve le nombre manquant (Bond de ${isUp ? '+' : '-'}${bond}) :</p>
+                <div class="flex flex-wrap justify-center gap-2 md:gap-4 items-center mb-8 mt-6">
+                    ${displaySeq.map((val, i) => `
+                        <div class="w-16 h-16 md:w-20 md:h-20 flex items-center justify-center rounded-2xl ${val === '?' ? 'bg-purple-100 border-4 border-dashed border-purple-400' : 'bg-purple-600 text-white shadow-lg'} text-lg md:text-xl font-bold">
+                            ${val === '?' ? `<input type="number" id="ans-input" class="w-full h-full bg-transparent text-center focus:outline-none" autofocus>` : val}
+                        </div>
+                        ${i < displaySeq.length - 1 ? '<span class="text-purple-300 font-bold">→</span>' : ''}
+                    `).join('')}
+                </div>
+                <button onclick="checkAnswer(document.getElementById('ans-input').value)" class="bg-purple-600 hover:bg-purple-700 text-white px-12 py-4 rounded-2xl text-xl font-bold shadow-lg transition btn-bounce">Vérifier</button>
+            `;
+            setupInputListener();
+        }
+
+        function renderInputQuestion(container, text, color) {
+            container.innerHTML = `
+                <p class="text-2xl mb-8">${text}</p>
+                <div class="flex flex-col items-center gap-6">
+                    <input type="number" id="ans-input" class="border-4 border-${color}-200 rounded-2xl p-6 text-4xl w-64 text-center focus:outline-none focus:border-${color}-500 shadow-inner" autofocus placeholder="?">
+                    <button onclick="checkAnswer(document.getElementById('ans-input').value)" class="bg-${color}-500 hover:bg-${color}-600 text-white px-12 py-4 rounded-2xl text-xl font-bold shadow-lg transition btn-bounce">Vérifier</button>
+                </div>
+            `;
+            setupInputListener();
+        }
+
+        function setupInputListener() {
+            const input = document.getElementById('ans-input');
+            if (input) {
+                input.focus();
+                input.addEventListener('keypress', (e) => { if(e.key === 'Enter') checkAnswer(e.target.value) });
+            }
+        }
+
+        function checkAnswer(val) {
+            if (!val && val !== 0) return;
+            const cleanVal = val.toString().trim().replace(/\s/g, '');
+            const cleanTarget = currentAnswer.toString().trim().replace(/\s/g, '');
+            if (cleanVal === cleanTarget) {
+                showFeedback("Génial ! 🌟", true);
+            } else {
+                showFeedback("Oups, réessaie ! 🔍", false);
+            }
+        }
+
+        function formatNum(n) { return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+
+        function numberToFrench(n) {
+            if (n === 0) return "zéro";
+            function convert(num) {
+                if (num < 17) return NUMBER_WORDS[num];
+                if (num < 20) return "dix-" + NUMBER_WORDS[num % 10];
+                if (num < 70) {
+                    let unit = num % 10;
+                    let tens = Math.floor(num / 10) * 10;
+                    if (unit === 0) return NUMBER_WORDS[tens];
+                    if (unit === 1) return NUMBER_WORDS[tens] + "-et-un";
+                    return NUMBER_WORDS[tens] + "-" + NUMBER_WORDS[unit];
+                }
+                if (num < 80) return "soixante-" + convert(num - 60);
+                if (num < 100) {
+                    if (num === 80) return "quatre-vingts";
+                    return "quatre-vingt-" + convert(num - 80);
+                }
+                if (num < 1000) {
+                    let hundreds = Math.floor(num / 100);
+                    let rest = num % 100;
+                    let hText = hundreds === 1 ? "cent" : convert(hundreds) + "-cents";
+                    if (rest === 0) return hText;
+                    if (hundreds > 1) hText = hText.slice(0, -1);
+                    return hText + "-" + convert(rest);
+                }
+                if (num < 10000) {
+                    let thousands = Math.floor(num / 1000);
+                    let rest = num % 1000;
+                    let tText = thousands === 1 ? "mille" : convert(thousands) + "-mille";
+                    if (rest === 0) return tText;
+                    return tText + "-" + convert(rest);
+                }
+                return num.toString();
+            }
+            return convert(n);
+        }
+    </script>
+</body>
+</html>
